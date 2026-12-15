@@ -74,3 +74,24 @@ Future<bool> openFolder(String path) async {
 
 Future<void> copyToClipboard(String text) =>
     Clipboard.setData(ClipboardData(text: text));
+
+/// Opens a web page in the default browser.
+Future<bool> openUrl(String url) async {
+  try {
+    if (Platform.isAndroid) {
+      return await _channel.invokeMethod<bool>('openUrl', {'url': url}) ??
+          false;
+    }
+    if (Platform.isWindows) {
+      await Process.start('rundll32', ['url.dll,FileProtocolHandler', url],
+          mode: ProcessStartMode.detached);
+    } else if (Platform.isMacOS) {
+      await Process.start('open', [url], mode: ProcessStartMode.detached);
+    } else {
+      await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}

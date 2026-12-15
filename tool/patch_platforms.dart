@@ -26,16 +26,26 @@ void _patchAndroid() {
   _edit('android/app/src/main/AndroidManifest.xml', (m) {
     m = m.replaceAll(
         'android:label="folder_selector"', 'android:label="$_title"');
-    if (!m.contains('MANAGE_EXTERNAL_STORAGE')) {
-      m = m.replaceFirst('<application', '''
-<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-
-    <application
-        android:requestLegacyExternalStorage="true"''');
+    const permissions = [
+      'android.permission.INTERNET" />',
+      'android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+      'android.permission.MANAGE_EXTERNAL_STORAGE" />',
+      'android.permission.REQUEST_INSTALL_PACKAGES" />',
+    ];
+    for (final perm in permissions) {
+      final name = perm.substring(0, perm.indexOf('"'));
+      if (m.contains('"$name"')) continue;
+      m = m.replaceFirst(
+          '<application', '<uses-permission android:name="$perm\n    <application');
+    }
+    if (!m.contains('requestLegacyExternalStorage')) {
+      m = m.replaceFirst('<application',
+          '<application\n        android:requestLegacyExternalStorage="true"');
     }
     return m;
   });
+
+  _patchAndroidSigning();
 
   // Replace the generated MainActivity with one that can open a folder in
   // the system Files app.
@@ -83,9 +93,29 @@ class MainActivity : FlutterActivity() {
                             result.success(openFolder(path))
                         }
                     }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url == null) {
+                            result.error("NO_URL", "Missing url", null)
+                        } else {
+                            result.success(openUrl(url))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun openUrl(url: String): Boolean {
+        return try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** Turns /storage/emulated/0/a/b into the document id "primary:a/b". */
@@ -121,6 +151,49 @@ class MainActivity : FlutterActivity() {
     }
 }
 ''';
+
+/// Makes release builds use android/key.properties (written by CI from the
+/// repository secrets) when it exists, and the debug key otherwise.
+void _patchAndroidSigning() {
+  const path = 'android/app/build.gradle.kts';
+  if (!File(path).existsSync()) {
+    if (File('android/app/build.gradle').existsSync()) {
+      stderr.writeln('  WARNING: Groovy build.gradle found; release signing '
+          'was not configured.');
+    }
+    return;
+  }
+  _edit(path, (s) {
+    if (s.contains('keystoreProperties')) return s;
+    s = s.replaceFirst('android {', '''
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
+android {''');
+    s = s.replaceFirst('    buildTypes {', '''
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
+    buildTypes {''');
+    s = s.replaceFirst(
+        'signingConfig = signingConfigs.getByName("debug")',
+        'signingConfig = if (keystorePropertiesFile.exists()) '
+            'signingConfigs.getByName("release") '
+            'else signingConfigs.getByName("debug")');
+    return 'import java.io.FileInputStream\nimport java.util.Properties\n\n$s';
+  });
+}
 
 void _patchWindows() {
   _edit('windows/runner/main.cpp',

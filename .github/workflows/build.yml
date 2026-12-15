@@ -18,9 +18,11 @@ env:
   FLUTTER_VERSION: '3.32.x'
 
 jobs:
-  test:
-    name: Analyze & test
+  prepare:
+    name: Prepare, analyze & test
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -28,16 +30,47 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: flutter pub get
+
+      # The android/, windows/ and linux/ folders live in the repo. If they
+      # are missing (first push), generate them and commit them back so the
+      # project is self-contained from then on.
+      - name: Generate platform folders if missing
+        id: gen
+        run: |
+          if [ -d android ] && [ -d windows ] && [ -d linux ]; then
+            echo "Platform folders already in the repo."
+            flutter pub get
+          else
+            bash tool/prepare.sh
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
 
+      - name: Commit generated platform folders
+        id: commit
+        run: |
+          if [ "${{ steps.gen.outputs.generated }}" = "true" ] \
+             && [ "${{ github.event_name }}" != "pull_request" ] \
+             && [ "${{ github.ref_type }}" = "branch" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A android windows linux
+            if [ -f .metadata ]; then git add .metadata; fi
+            git commit -m "Add generated platform folders [skip ci]"
+            git push
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   android:
     name: Android APK
-    needs: test
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -47,8 +80,27 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: bash tool/prepare.sh
-      - run: flutter build apk --release
+      - name: Prepare project
+        run: if [ -d android ]; then flutter pub get; else bash tool/prepare.sh; fi
+      - name: Version
+        run: bash tool/ci_version.sh "${{ github.run_number }}"
+      - name: Release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Signing secrets are not set, so the APK is signed with a throwaway debug key and in-app updates will fail to install over it. See README > Android signing."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=upload"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+      - run: flutter build apk --release $VERSION_FLAGS
       - run: cp build/app/outputs/flutter-apk/app-release.apk folder-selector-android.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -57,18 +109,25 @@ jobs:
 
   windows:
     name: Windows
-    needs: test
+    needs: prepare
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: bash tool/prepare.sh
-        shell: bash
-      - run: flutter build windows --release
+      - name: Prepare project
+        run: if [ -d windows ]; then flutter pub get; else bash tool/prepare.sh; fi
+      - name: Version
+        run: bash tool/ci_version.sh "${{ github.run_number }}"
+      - run: flutter build windows --release $VERSION_FLAGS
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath folder-selector-windows.zip
@@ -79,10 +138,12 @@ jobs:
 
   linux:
     name: Linux
-    needs: test
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: Install Linux build tools
         run: |
           sudo apt-get update
@@ -92,8 +153,11 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: bash tool/prepare.sh
-      - run: flutter build linux --release
+      - name: Prepare project
+        run: if [ -d linux ]; then flutter pub get; else bash tool/prepare.sh; fi
+      - name: Version
+        run: bash tool/ci_version.sh "${{ github.run_number }}"
+      - run: flutter build linux --release $VERSION_FLAGS
       - run: tar -czf folder-selector-linux.tar.gz -C build/linux/x64/release/bundle .
       - uses: actions/upload-artifact@v4
         with:

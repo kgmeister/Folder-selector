@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'picker.dart';
 import 'platform_actions.dart';
+import 'updater.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -32,6 +33,8 @@ class _HomePageState extends State<HomePage>
   String? _error;
   int _pickCount = 0;
   List<String> _history = [];
+  AppVersion? _version;
+  bool _checkingUpdate = false;
 
   late final AnimationController _spin = AnimationController(
     vsync: this,
@@ -42,6 +45,9 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     _load();
+    loadAppVersion().then((v) {
+      if (mounted) setState(() => _version = v);
+    }).catchError((Object _) {});
   }
 
   @override
@@ -225,6 +231,227 @@ class _HomePageState extends State<HomePage>
     _snack('Path copied');
   }
 
+  // ----------------------------------------------------------------- updates
+
+  Future<void> _checkForUpdates() async {
+    setState(() => _checkingUpdate = true);
+    final version = _version ?? await loadAppVersion();
+    ReleaseInfo? release;
+    String? error;
+    try {
+      release = await fetchLatestRelease();
+    } catch (e) {
+      error = '$e';
+    }
+    if (!mounted) return;
+    setState(() {
+      _checkingUpdate = false;
+      _version = version;
+    });
+
+    if (error != null || release == null) {
+      await _showInfoDialog(
+        icon: error != null ? Icons.cloud_off : Icons.info_outline,
+        title: error != null ? "Couldn't check for updates" : 'No releases yet',
+        installed: version,
+        message: error ??
+            'No version has been published on GitHub yet, so there is '
+                'nothing to update to.',
+      );
+      return;
+    }
+
+    final rel = release;
+    final newer = compareVersions(rel.version, version.version) > 0;
+    if (!newer) {
+      await _showInfoDialog(
+        icon: Icons.verified_outlined,
+        title: "You're up to date",
+        installed: version,
+        latest: release,
+      );
+      return;
+    }
+
+    final asset = rel.assetForThisPlatform;
+    final canInstall = asset != null && (Platform.isAndroid || Platform.isWindows);
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.system_update),
+        title: const Text('Update available'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _versionRows(version, rel),
+              if (rel.notes.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text("What's new",
+                    style: Theme.of(ctx).textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Text(rel.notes,
+                    style: Theme.of(ctx).textTheme.bodySmall),
+              ],
+              const SizedBox(height: 16),
+              Text(
+                canInstall
+                    ? 'Do you want to download and install it now?'
+                    : 'Do you want to open the download page?',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(canInstall ? 'Update' : 'Open download page'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    if (!canInstall) {
+      if (!await openUrl(rel.pageUrl) && mounted) {
+        _snack('Open ${rel.pageUrl} in your browser.');
+      }
+      return;
+    }
+    await _downloadAndInstall(asset!, rel);
+  }
+
+  Future<void> _downloadAndInstall(ReleaseAsset asset, ReleaseInfo release) async {
+    final progress = ValueNotifier<double?>(null);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: Text('Downloading ${release.tag}'),
+          content: ValueListenableBuilder<double?>(
+            valueListenable: progress,
+            builder: (_, value, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LinearProgressIndicator(value: value),
+                const SizedBox(height: 12),
+                Text(value == null ? 'Starting…' : '${(value * 100).round()}%'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    var dialogOpen = true;
+    void closeProgress() {
+      if (dialogOpen && mounted) {
+        dialogOpen = false;
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
+
+    String? error;
+    try {
+      final file = await downloadAsset(asset, (v) => progress.value = v);
+      closeProgress();
+      await installUpdate(file, release);
+    } catch (e) {
+      closeProgress();
+      error = '$e';
+    }
+    if (error != null && mounted) {
+      await _showInfoDialog(
+        icon: Icons.error_outline,
+        title: 'Update failed',
+        message: error,
+        latest: release,
+        offerDownloadPage: true,
+      );
+    }
+  }
+
+  Widget _versionRows(AppVersion installed, ReleaseInfo? latest) {
+    final theme = Theme.of(context);
+    Widget row(String label, String value, {bool bold = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 90,
+                child: Text(label,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant)),
+              ),
+              Expanded(
+                child: Text(value,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: bold ? FontWeight.w700 : null)),
+              ),
+            ],
+          ),
+        );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        row('Installed', installed.full),
+        if (latest != null) row('Latest', 'v${latest.version}', bold: true),
+      ],
+    );
+  }
+
+  Future<void> _showInfoDialog({
+    required IconData icon,
+    required String title,
+    AppVersion? installed,
+    ReleaseInfo? latest,
+    String? message,
+    bool offerDownloadPage = false,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(icon),
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (installed != null || latest != null)
+              _versionRows(installed ?? _version ?? const AppVersion('?', ''),
+                  latest),
+            if (message != null) ...[
+              const SizedBox(height: 12),
+              Text(message),
+            ],
+          ],
+        ),
+        actions: [
+          if (offerDownloadPage && latest != null)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                openUrl(latest.pageUrl);
+              },
+              child: const Text('Open download page'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------- UI
 
   @override
@@ -239,9 +466,39 @@ class _HomePageState extends State<HomePage>
               child: Image.asset('assets/icon/logo.png', width: 34, height: 34),
             ),
             const SizedBox(width: 12),
-            const Text('Folder Selector'),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Folder Selector'),
+                  if (_version != null)
+                    Text(
+                      _version!.full,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Check for updates',
+            onPressed: _checkingUpdate ? null : _checkForUpdates,
+            icon: _checkingUpdate
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                : const Icon(Icons.system_update_alt),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: _prefs == null
           ? const Center(child: CircularProgressIndicator())
