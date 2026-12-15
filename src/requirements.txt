@@ -1,0 +1,2 @@
+# Flet's API changes between releases; the app is written and tested against this version.
+flet[desktop]==1.1.2

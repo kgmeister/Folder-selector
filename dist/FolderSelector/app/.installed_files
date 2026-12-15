@@ -1,0 +1,8 @@
+app.py
+assets/icon.ico
+assets/icon.png
+assets/icon.svg
+folder_core.py
+folder_selector.py
+requirements.txt
+updater.py

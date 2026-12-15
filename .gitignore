@@ -1,23 +1,34 @@
-# Flutter / Dart
-.dart_tool/
-.packages
-.pub-cache/
-.pub/
-build/
-.flutter-plugins
-.flutter-plugins-dependencies
-pubspec.lock
-test/widget_test.dart
+# Everything is committed, including the built portable app in dist/, so a clone is a complete,
+# ready-to-run copy. Only the items below stay out of the (public) repository.
 
-# Android release signing: never commit the key or its password
-/signing/
-key.properties
+# updater token - would be published, never commit it
+update_config.json
+
+# Python caches (recreated automatically)
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# the release zip is just dist/FolderSelector zipped (CI publishes it)
+dist/*.zip
+
+# updater state of a source checkout (the portable app's own copy in dist/ IS committed)
+/.installed_version
+src/.installed_version
+src/.release_version
+src/build_info.json
+/.release_version
+/.installed_files
+.update_backup/
+
+# settings written when the portable app runs (recent picks list folder paths)
+dist/FolderSelector/data/settings.json
+dist/FolderSelector/data/settings.tmp
+build/
+
+# Android build (flet build apk) output, and the signing key: never commit it
+apk_out/
+signing/
+*.p12
 *.jks
 *.keystore
-
-# IDEs / OS
-.idea/
-*.iml
-.vscode/
-.DS_Store
-Thumbs.db

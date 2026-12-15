@@ -1,90 +1,125 @@
-<p align="center">
-  <img src="assets/icon/logo.png" width="140" alt="Folder Selector fox logo">
-</p>
+# Folder Selector
 
-<h1 align="center">Folder Selector</h1>
+<img src="src/assets/icon.png" width="96" align="right" alt="Fox peeking out of a folder">
 
-<p align="center">Can't decide what to watch, read, edit or listen to next? Point the fox at a folder and it digs up a random subfolder for you.</p>
+Can't decide what to watch, read, play or edit next? Point the fox at a folder and it digs up a random subfolder:
+directly inside, at a depth you choose, or anywhere in the tree. The PC app, the Android app and the command line
+run the same engine.
 
-## Features
+## Get it (Windows, portable)
 
-- **Pick a parent folder**, then tap **Pick a random folder**.
-- Three ways to choose how deep to dig:
-  - **Random**: a random depth from 1 to a maximum you set (or *no limit*). Every depth that exists is equally likely, then a random folder at that depth is chosen.
-  - **Fixed**: always exactly *N* levels below the parent (1 = direct subfolders).
-  - **Even odds**: every folder down to the max depth has exactly the same chance.
-- **Open** the result in Explorer / Files, or **copy its path**.
-- Optional **hidden folders** (names starting with `.`). Recycle-bin and system folders are always skipped; symlinks and junctions are never followed, so loops are impossible.
-- **Recent picks** history, and your settings are remembered.
-- Light and dark themes. Folder scanning runs in the background, so the UI stays smooth on big trees.
-- **Version shown in the title bar**, and an **update button** (top right) that checks GitHub for the latest release, shows your installed and latest version side by side, and installs the update if you confirm (Android and Windows; on Linux it opens the download page).
+One folder, nothing installed, nothing written outside it.
 
-## Download
-
-Published versions are on the **[Releases](../../releases)** page:
-
-| Platform | File |
-| --- | --- |
-| Android | `folder-selector-android.apk` |
-| Windows | `folder-selector-windows.zip` (unzip anywhere, run `folder_selector.exe`) |
-| Linux | `folder-selector-linux.tar.gz` |
-
-Every push to `main` also builds these; you'll find them under the run in the **Actions** tab.
-
-## Versions and releases
-
-The version lives in `pubspec.yaml` (`version: 1.0.0+1`). To publish a new one:
-
-1. Change `version:` in `pubspec.yaml`, e.g. to `1.0.1`, and commit.
-2. Tag and push:
-   ```bash
-   git tag v1.0.1
-   git push origin main v1.0.1
-   ```
-
-GitHub Actions builds every platform and publishes a release with the files attached. The in-app update button compares against that latest release. The build number (shown as "build N") is the CI run number, so it always goes up.
-
-## Android signing
-
-For updates to install over an existing copy, every APK has to be signed with the **same key**. The key is never stored in the repo; GitHub Actions reads it from two repository secrets:
-
-| Secret | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | the keystore file, base64-encoded |
-| `ANDROID_KEYSTORE_PASSWORD` | its password (store and key use the same one; alias `upload`) |
-
-Add them under **Settings → Secrets and variables → Actions**. Without them, builds fall back to a throwaway debug key (with a warning in the run).
-
-## Android notes
-
-- On first use the app asks for **"All files access"** (Android 11+), which it needs to look inside folders on shared storage. On Android 10 and older it's the normal storage permission.
-- When updating, Android may ask you to allow Folder Selector to **install unknown apps**.
-- If the system folder picker won't let you choose a folder (some phones hide the Downloads root), use **Type a path**, e.g. `/storage/emulated/0/Movies`.
-
-## Running from source
-
-The repo is self-contained: the `android/`, `windows/` and `linux/` folders are committed. (On the very first push, GitHub Actions generates them and commits them back, so run `git pull` once after that.) You need the [Flutter SDK](https://docs.flutter.dev/get-started/install); for Windows desktop also Visual Studio with the "Desktop development with C++" workload, and Developer Mode turned on.
-
-```bash
-flutter run -d windows      # or plug in a phone and: flutter run
-flutter test
-```
-
-`tool/prepare.sh` regenerates the platform folders if you ever delete them. After changing `tool/patch_platforms.dart` (the app name, Android permissions, signing setup and native "open folder" code), run `dart run tool/patch_platforms.dart`.
-
-## Project layout
+1. `git clone` this repository (the ready-to-run app is in `dist\FolderSelector`), or download
+   `FolderSelector-portable.zip` from the latest [release](https://github.com/kgmeister/Folder-selector/releases).
+2. If you downloaded the zip: right-click it > **Properties** > tick **Unblock** > **OK**, then unzip it anywhere.
+   Without this, Windows marks the extracted files as coming from the internet and Smart App Control blocks them.
+   (Already unzipped: `Get-ChildItem -Recurse <folder> | Unblock-File` in PowerShell.)
+3. Double-click **Folder Selector.cmd**. A console window flashes briefly, then the app opens.
 
 ```
-lib/main.dart             app + theme
-lib/home_page.dart        the UI
-lib/picker.dart           random-folder logic (pure Dart, tested)
-lib/platform_actions.dart folder picker, permissions, open-in-file-manager
-lib/updater.dart          version info, GitHub release check, download & install
-test/                     tests for the picking modes and version comparison
-tool/prepare.sh           (re)generates platform folders and icons
-tool/ci_version.sh        sets the version and build number in CI
-tool/patch_platforms.dart customises the generated platform files
-android/ windows/ linux/  platform projects (generated once, committed)
-assets/icon/              fox logo (SVG source + PNGs)
-.github/workflows/        CI build for Android, Windows and Linux
+FolderSelector\
+  Folder Selector.cmd   starts the app
+  app\                  the app (a copy of src\)
+  runtime\              its own Python (official python.org files) and libraries
+  data\                 settings and recent picks: everything the app writes
 ```
+
+To remove it, delete the folder. The program that runs is Python's own `pythonw.exe`, signed by the Python Software
+Foundation, so it works with Windows 11 Smart App Control turned on.
+
+## Get it (Android)
+
+1. On the phone, open the latest [release](https://github.com/kgmeister/Folder-selector/releases) and download
+   `FolderSelector.apk`.
+2. Open it and tap **Install** (the first time, Android asks you to allow installs from your browser).
+3. In the app, **Choose folder** asks for Android's **All files access**: turn it on, then come back. It is needed to
+   see the folders inside shared storage such as `Movies`, `DCIM` and `Download`. The app only lists folder names;
+   it never changes, moves or uploads anything.
+
+**Updates**: **Check for updates** shows this version and the latest one and, if there is a newer one, downloads
+its APK; Android installs it over the old one and keeps your settings.
+
+## Using the app
+
+**1. Parent folder**: choose it, or type/paste a path and press Enter. **2. How deep**:
+
+| Mode | What it picks |
+|---|---|
+| Random (default) | A random depth from 1 to **Max depth** (or *No limit*), every depth that exists equally likely, then a random folder at that depth |
+| Fixed | A folder exactly **Depth** levels below the parent (1 = directly inside) |
+| Even odds | Every folder down to **Max depth** has exactly the same chance. Scans the tree first, so it is slower on huge folders (it stops after 300,000 folders and picks from those) |
+
+**3. Pick**: the fox digs up a folder. **Open** shows it in Explorer (on a phone: the Files app), **Copy path**
+copies it, **Again** picks another. Recent picks are listed below; tap one to open it.
+
+Hidden folders (names starting with `.`, and on Windows folders marked Hidden or System) are left out unless you
+tick **Include hidden folders**. Recycle bins and `System Volume Information` are always left out. Shortcuts to other
+folders (symlinks, junctions) are never followed, so the fox can't go round in circles. Folders the app isn't allowed
+to read count as empty.
+
+Settings and recent picks are remembered: `data\` in the portable folder, `%LOCALAPPDATA%\FolderSelector` when run
+from source.
+
+## Command line
+
+```
+python src/folder_selector.py "D:\Movies"                          random depth, up to 3 levels
+python src/folder_selector.py "D:\Movies" --mode fixed --depth 2   exactly 2 levels deep
+python src/folder_selector.py "D:\Movies" --mode even --depth 0    any folder, all equally likely
+python src/folder_selector.py "D:\Movies" --open --count 3         pick 3, open each
+```
+
+It prints the picked folder's full path.
+
+## Updates (PC)
+
+Every build is a numbered release (`1.0.<build>`). The app shows its own version in the top right (from the copy
+itself, no network); **Check for updates** shows it next to the latest release, and asks before updating.
+From the command line: `python src/folder_selector.py --update`. The app only goes online when you press
+**Check for updates**.
+
+- **In a git clone** (including the app in `dist\`): `git pull --ff-only`. It refuses to run over uncommitted changes.
+- **Portable app from the zip**: downloads only the app files (`src/`), checks each against GitHub's hash and that it
+  compiles, backs up replaced files to `.update_backup\`, updates the libraries if `requirements.txt` changed, and
+  offers **Restart now**.
+
+The repository is public, so no credentials are needed. If it is ever made private, put a read-only token in
+`update_config.json` in the app's folder: `{"github_token": "github_pat_..."}`. That file is git-ignored; never
+commit it.
+
+## Development
+
+```
+pip install -r requirements-dev.txt
+python src/app.py [folder]              # desktop app
+python src/folder_selector.py [folder]  # command line
+python -m pytest -q tests
+python scripts/make_portable.py         # rebuilds dist\FolderSelector; commit it with the code
+set FS_MOBILE_PREVIEW=1 && python src/app.py   # the phone layout in a phone-sized window
+```
+
+```
+src/                    the app (copied as-is to the portable app's app\ folder)
+  app.py                desktop and Android app (Flet)
+  folder_selector.py    command line
+  folder_core.py        the picking engine used by both, plus settings
+  updater.py            "Check for updates"
+  assets/               the fox icon (icon.svg is the source)
+  requirements.txt
+scripts/
+  make_portable.py      builds dist\FolderSelector
+  make_icon.py          renders icon.svg into icon.png and icon.ico
+tests/                  pytest suite
+dist/                   the built portable app
+pyproject.toml          Android build settings (flet build apk)
+requirements-dev.txt    src/requirements.txt + pytest
+```
+
+### Builds
+
+Every push to `main` runs `.github/workflows/build.yml`: tests, the portable Windows zip and the APK, published
+together as release `1.0.<run number>`. The APK is signed with one fixed key, because Android only installs an update
+signed with the same key as the installed app. The key is not in this repository; the build reads it from two
+GitHub Actions secrets, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` (key alias `upload`). Without them
+the Android build stops with an error and the release contains only the Windows zip.

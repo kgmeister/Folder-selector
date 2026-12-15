@@ -1,0 +1,35 @@
+# Android app: `flet build apk` (run by GitHub Actions, see .github/workflows/build.yml).
+# The PC app does not use this file; its libraries are in src/requirements.txt.
+
+[project]
+name = "folder-selector"
+version = "1.0.0"
+description = "Picks a random subfolder (at a random or chosen depth) from a parent folder"
+dependencies = [
+    "flet==1.1.2",
+    "flet-permission-handler==1.1.2",   # Android's "All files access" switch
+]
+
+[tool.flet]
+# org + project name = the Android package id (io.github.kgmeister.folder_selector).
+# Never change it: Android only installs an update over an app with the same id and signing key.
+org = "io.github.kgmeister"
+product = "Folder Selector"
+company = "kgmeister"
+copyright = "kgmeister"
+
+[tool.flet.app]
+path = "src"
+module = "app"
+
+[tool.flet.android]
+target_arch = ["arm64-v8a"]             # every phone from the last ~8 years; keeps the APK small
+
+[tool.flet.android.permission]
+# Listing the folders inside shared storage (DCIM, Movies, Download, ...): "All files access" on Android 11+,
+# the classic storage permission on Android 10 and older.
+"android.permission.MANAGE_EXTERNAL_STORAGE" = true
+"android.permission.READ_EXTERNAL_STORAGE" = true
+
+[tool.flet.android.manifest_application]
+requestLegacyExternalStorage = true     # Android 10: real file paths in shared storage
