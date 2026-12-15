@@ -357,3 +357,14 @@ def test_android_update_check_uses_latest_release_apk(tmp_path, monkeypatch):
     fake_releases(monkeypatch, [release(8, "c" * 40, apk=False)])
     with pytest.raises(updater.UpdateError, match="No release has an Android app"):
         updater.check()
+
+def test_app_click_handlers_are_awaited():
+    """Flet only awaits a handler that is itself `async def`. `on_click=lambda e: some_async(x)` creates the
+    coroutine and drops it, so the button silently does nothing (this broke Open and Copy path once)."""
+    import ast
+    tree = ast.parse((ROOT / "src" / "app.py").read_text(encoding="utf-8"))
+    async_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)}
+    bad = [f"line {n.lineno}: lambda calls async {n.body.func.id}()" for n in ast.walk(tree)
+           if isinstance(n, ast.Lambda) and isinstance(n.body, ast.Call)
+           and isinstance(n.body.func, ast.Name) and n.body.func.id in async_names]
+    assert not bad, bad

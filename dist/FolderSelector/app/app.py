@@ -280,6 +280,18 @@ def main(page: ft.Page):
         await clipboard.set(path)
         toast("Path copied")
 
+    # Click handlers must themselves be async functions: Flet only awaits a handler that is a coroutine function,
+    # so `lambda e: open_path(p)` would create the coroutine and drop it, and the button would do nothing.
+    def opener(path: str):
+        async def handler(e):
+            await open_path(path)
+        return handler
+
+    def copier(path: str):
+        async def handler(e):
+            await copy_path(path)
+        return handler
+
     def show_result():
         r: Optional[core.PickResult] = state["result"]
         err = state.get("error")
@@ -311,8 +323,8 @@ def main(page: ft.Page):
                    spacing=10),
             ft.Text(crumbs, size=13, color=on, selectable=True),
             ft.Text(details, size=12, color=ft.Colors.with_opacity(0.75, on)),
-            ft.Row([ft.FilledButton("Open", icon=ft.Icons.OPEN_IN_NEW, on_click=lambda e: open_path(path)),
-                    ft.FilledTonalButton("Copy path", icon=ft.Icons.COPY, on_click=lambda e: copy_path(path)),
+            ft.Row([ft.FilledButton("Open", icon=ft.Icons.OPEN_IN_NEW, on_click=opener(path)),
+                    ft.FilledTonalButton("Copy path", icon=ft.Icons.COPY, on_click=copier(path)),
                     ft.OutlinedButton("Again", icon=ft.Icons.REFRESH, on_click=do_pick)], wrap=True, spacing=8),
         ], spacing=8), padding=18, border_radius=12, bgcolor=ft.Colors.PRIMARY_CONTAINER)
 
@@ -385,9 +397,9 @@ def main(page: ft.Page):
                         title=ft.Text(Path(h).name or h, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                         subtitle=ft.Text(str(Path(h).parent), size=11, max_lines=1,
                                          overflow=ft.TextOverflow.ELLIPSIS),
-                        on_click=lambda e, h=h: open_path(h),
+                        on_click=opener(h),
                         trailing=ft.IconButton(ft.Icons.COPY, icon_size=18, tooltip="Copy path",
-                                               on_click=lambda e, h=h: copy_path(h)))
+                                               on_click=copier(h)))
             for h in hist]
 
     # ---------------- Updates ----------------

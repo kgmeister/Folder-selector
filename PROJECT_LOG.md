@@ -50,6 +50,16 @@ folders count as empty. Hidden = dot-names, plus the Windows Hidden/System attri
 
 ## Change log
 
+### 2026-12-15 (later): Open and Copy path did nothing
+
+The result card's **Open** / **Copy path** buttons and the recent-picks entries used
+`on_click=lambda e: open_path(p)`. `open_path` is `async`, and Flet only awaits a handler that is itself a coroutine
+function, so the lambda created the coroutine and dropped it ("coroutine ... was never awaited"); the clicks did
+nothing on the PC and on Android. They now use `opener(path)` / `copier(path)`, which return `async def` handlers.
+Checked in a browser: Open receives the path and the clipboard holds it; the old version did neither.
+`test_app_click_handlers_are_awaited` fails on any lambda that calls an async function in `app.py`.
+**Rule: never wrap an async function in a lambda for a Flet event.**
+
 ### 2026-12-15: rebuilt in Python (Flet), like Secure Media Processor
 
 The first version was a Flutter app; replaced so the project is built, released and updated exactly like
